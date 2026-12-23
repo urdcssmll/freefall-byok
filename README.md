@@ -590,6 +590,48 @@ rtc_http_proxy = "127.0.0.1:8080"
 
 The native Rust peer connects to a passive ICE-TCP candidate on port 443. It requires a public IPv4 candidate and a loopback proxy that accepts CONNECT without authentication. A missing candidate or refused tunnel stops the connection without falling back to direct UDP. Leave the setting unset for direct connections. The Chrome peer and Android app use separate transports and ignore it.
 
+## Other vision models instead of Skydive
+
+Freefall can use Gemini, Groq, OpenRouter or any OpenAI-compatible
+`/chat/completions` endpoint with image input and tool calling. No ChatGPT
+sign-in is used for these.
+
+In the floating bar, expand it, pick a provider next to **Model** and enter the
+key and model name under **Key & model…**. The choice is saved in `config.toml`,
+**including API keys, unencrypted**. Older Freefall builds reject a config file
+that has this `providers` table.
+
+Without a saved choice, the first of these variables that is set selects the
+provider. Saved values win over variables.
+
+| Provider | Key | Model variable | Default model |
+| --- | --- | --- | --- |
+| Gemini | `GEMINI_API_KEY` | `GEMINI_MODEL` | `gemini-3.5-flash-lite` |
+| Groq | `GROQ_API_KEY` | `GROQ_MODEL` | `meta-llama/llama-4-scout-17b-16e-instruct` |
+| OpenRouter | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `google/gemma-4-26b-a4b-it:free` |
+| Custom (`CUSTOM_API_BASE`) | `CUSTOM_API_KEY` (optional) | `CUSTOM_MODEL` | none |
+
+Groq has retired Llama 4 Scout for free and developer keys; set another vision
+model such as `qwen/qwen3.8-27b`. A custom base must use `https`, or `http` on
+localhost.
+
+```powershell
+$env:GEMINI_API_KEY = "<your key>"
+freefall --mode windows --bar
+freefall --mode windows --prompt "Open Notepad" --timeout 120
+freefall --mode windows --interactive --timeout 600
+```
+
+- Screenshots of the shared display go to the selected provider.
+- Rate limits are retried with growing delays.
+- Input is text only. There is no voice, wake word, planner, task memory or
+  `--ui` page.
+- Command line runs without `--bar` still stop after 35 seconds unless
+  `--timeout` says otherwise.
+- The model is asked to request confirmation before consequential steps, but
+  nothing enforces that. Watch it work. On Windows, set
+  `windows_input_grace_ms` so that your own mouse and keyboard take priority.
+
 ## Diagnostics, authentication, and tracing
 
 In **Settings → Account**, press **Refresh** to check the current profile's Skydive allowance. **Usage reminders** (`usage_reminders = true`, off by default) checks on connection and about once a minute while connected, less often after failures. The bar briefly shows a notice when usage reaches 50%, 80%, 95% or 100%, and keeps it in the log. Trials can have their own allowance. If a refresh fails, the bar says why and keeps the last reading with its age. Reminders leave the session running and do not set spending limits or authorize purchases.

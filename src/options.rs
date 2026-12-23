@@ -2376,6 +2376,7 @@ argv = ["uname", "-sm"]
 
         let mut opts = Options::parse_from(args);
         let mut updated = ConfigFile {
+            providers: Default::default(),
             bar_theme: Some(BarTheme::Dark),
             close_to_tray: Some(true),
             windows_show_hotkey: Some("Ctrl+Alt+F".into()),

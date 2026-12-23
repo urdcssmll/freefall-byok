@@ -12,6 +12,8 @@ pub mod webos;
 #[cfg(any(windows, test))]
 pub(crate) mod win_capture;
 mod windows;
+#[cfg(test)]
+pub(crate) use keys::scroll as scroll_ticks;
 #[cfg(target_os = "linux")]
 pub(crate) mod x11;
 #[cfg(target_os = "linux")]
@@ -353,6 +355,16 @@ impl Backend {
             linux.restore_display(&mut self.renderer).await?;
         }
         Ok(())
+    }
+
+    /// The grid that pointer commands are measured in. On Windows this switches
+    /// input to the capture's physical pixels, so no precision is lost to the
+    /// downscaled video frame. Drawings still use `screen`.
+    pub(crate) fn pointer_screen(&mut self) -> Screen {
+        match &mut self.input {
+            Input::Windows(windows) => windows.use_physical_pixels(),
+            _ => self.screen,
+        }
     }
 
     pub fn modifiers(&self) -> &[String] {

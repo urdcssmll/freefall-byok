@@ -20,6 +20,7 @@ use tempfile::NamedTempFile;
 use tokio::{runtime::Handle, sync::mpsc};
 use tokio_util::sync::CancellationToken;
 
+use crate::providers::{Provider, ProviderSettings};
 use crate::{
     actions::{Action, Actions},
     audio_devices::{
@@ -825,6 +826,23 @@ impl UpdateUiState {
     }
 }
 
+/// Unsaved input of the provider form.
+struct ProviderForm {
+    provider: Provider,
+    key: String,
+    model: String,
+    base_url: String,
+}
+
+// The typed key must not end up in debug output.
+impl std::fmt::Debug for ProviderForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProviderForm")
+            .field("provider", &self.provider)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveStatus {
     Clean,
@@ -880,6 +898,7 @@ pub struct SettingsEditor {
     pub wake_stop_text: String,
     pub wake_model_dir: String,
     pub planner: PlannerConfig,
+    pub providers: ProviderSettings,
     pub(crate) actions: Actions,
     pub editing_action: Option<String>,
     pub action_name: String,
@@ -958,6 +977,7 @@ impl SettingsEditor {
                 .model_dir
                 .map(|p| p.display().to_string())
                 .unwrap_or_default(),
+            providers: cfg.providers.clone(),
             actions: cfg.actions.clone(),
             planner: cfg.planner.clone().unwrap_or_default(),
             editing_action: None,
@@ -1126,6 +1146,7 @@ impl SettingsEditor {
                 self.windows_action_speed,
                 crate::config::ActionSpeed::default(),
             ),
+            providers: self.providers.clone(),
             actions: self.actions.clone(),
         };
         cfg.validate()?;
@@ -1595,6 +1616,12 @@ pub struct BarState {
     pub audio_devices: AudioDeviceList,
     pub audio_devices_loading: bool,
     pub expanded: bool,
+    /// The provider the environment asks for when none is saved.
+    env_provider: Option<Provider>,
+    /// The provider of the running session.
+    live_provider: Option<Provider>,
+    /// Open API key and model form.
+    provider_form: Option<ProviderForm>,
     pub logs: VecDeque<LogEntry>,
     pub log_copy_feedback: Option<(LogCopyFeedback, Instant)>,
     pub double_escape: DoubleEscape,
@@ -1690,6 +1717,9 @@ impl BarState {
             audio_devices: AudioDeviceList::default(),
             audio_devices_loading: false,
             expanded: false,
+            env_provider: None,
+            live_provider: None,
+            provider_form: None,
             logs: VecDeque::new(),
             log_copy_feedback: None,
             double_escape: DoubleEscape::new(),
@@ -2289,6 +2319,7 @@ impl BarState {
     }
 
     fn on_session_disconnected(&mut self, was_active: bool) {
+        self.live_provider = None;
         self.usage.dismiss_notice();
         self.live_planner = None;
         self.planner_status = None;
@@ -2304,8 +2335,34 @@ impl BarState {
         }
     }
 
+    /// What the next session connects to.
+    fn selected_provider(&self) -> Provider {
+        self.base_opts
+            .loaded_config
+            .providers
+            .active
+            .or(self.env_provider)
+            .unwrap_or_default()
+    }
+
+    /// The running session's provider, or the next one.
+    fn provider(&self) -> Provider {
+        self.live_provider
+            .unwrap_or_else(|| self.selected_provider())
+    }
+
+    fn connecting_text(&self) -> String {
+        format!("Connecting to {}…", self.provider().name())
+    }
+
+    fn connected_text(&self) -> String {
+        format!("Connected to {}", self.provider().name())
+    }
+
     pub fn needs_sign_in(&self) -> bool {
-        self.auth_status.is_signed_out() || self.auth_status.summary().is_some_and(|s| s.expired)
+        self.selected_provider() == Provider::Skydive
+            && (self.auth_status.is_signed_out()
+                || self.auth_status.summary().is_some_and(|s| s.expired))
     }
 
     pub fn start_sign_in(&mut self, method: SignInMethod) -> BarAction {
@@ -2415,7 +2472,8 @@ impl BarState {
         self.applied_session_context = Some(session_context.clone().unwrap_or_default());
         self.live_overlay = None;
         self.mic_level = 0.0;
-        self.status_line = "Connecting to Skydive…".into();
+        self.live_provider = Some(self.selected_provider());
+        self.status_line = self.connecting_text();
         self.status_tone = Tone::Info;
         Some(BarAction::Connect {
             prompt,
@@ -2535,6 +2593,9 @@ impl BarState {
                 self.connection = state;
                 match state {
                     ConnectionState::Connecting => {
+                        // Wake-word sessions start without the Connect button.
+                        self.live_provider
+                            .get_or_insert(self.selected_provider());
                         self.live_planner
                             .get_or_insert(self.base_opts.planner_enabled());
                         if self.applied_session_context.is_none() {
@@ -2543,7 +2604,7 @@ impl BarState {
                         }
                         self.live_overlay = None;
                         self.mic_level = 0.0;
-                        self.status_line = "Connecting to Skydive…".into();
+                        self.status_line = self.connecting_text();
                         self.status_tone = Tone::Info;
                     }
                     ConnectionState::Connected => {
@@ -2551,7 +2612,7 @@ impl BarState {
                             self.applied_session_context =
                                 Some(self.session_context.trim().to_owned());
                         }
-                        self.status_line = "Connected to Skydive".into();
+                        self.status_line = self.connected_text();
                         self.status_tone = Tone::Info;
                     }
                     ConnectionState::Demo => {
@@ -2581,7 +2642,7 @@ impl BarState {
                 self.status_tone = tone;
                 if text.trim().is_empty() {
                     if self.connection == ConnectionState::Connected {
-                        self.status_line = "Connected to Skydive".into();
+                        self.status_line = self.connected_text();
                     }
                 } else {
                     self.status_line = text.clone();
@@ -2614,7 +2675,7 @@ impl BarState {
                     if self.status_line.starts_with("Confirm: ")
                         && self.connection == ConnectionState::Connected
                     {
-                        self.status_line = "Connected to Skydive".into();
+                        self.status_line = self.connected_text();
                         self.status_tone = Tone::Info;
                     }
                 }
@@ -3339,7 +3400,7 @@ fn start_mirror_preview(
             &events_clone,
             &repaint_clone,
             SessionEvent::Status {
-                text: "Live view active (not connected to Skydive)".into(),
+                text: "Live view active (not connected)".into(),
                 tone: Tone::Info,
             },
         );
@@ -3570,7 +3631,8 @@ fn start_session(
         return None;
     }
 
-    let has_mic = session_opts.mic();
+    let external = crate::providers::active(&session_opts) != Provider::Skydive;
+    let has_mic = !external && session_opts.mic();
     let (ctrl_tx, ctrl_rx) = mpsc::channel(32);
     let cancel = CancellationToken::new();
     let cancel_child = cancel.clone();
@@ -3633,6 +3695,17 @@ fn start_session(
             BarEvent::LiveOverlay(has_desktop_overlay.then_some(true)),
         );
         let result = match session_opts.transport() {
+            _ if external => {
+                crate::gemini::run_controlled(
+                    &session_opts,
+                    backend,
+                    trace_clone,
+                    ctrl_rx,
+                    inner_tx,
+                    cancel_child,
+                )
+                .await
+            }
             Transport::Rust => {
                 crate::native::run_controlled(
                     &session_opts,
@@ -5084,6 +5157,7 @@ impl BarApp {
     ) -> Self {
         let palette = Palette::for_theme(opts.bar_theme());
         let mut state = BarState::new(opts);
+        state.env_provider = crate::providers::env_default();
         #[cfg(windows)]
         state.sync_shortcuts();
         #[cfg(target_os = "linux")]
@@ -5675,11 +5749,11 @@ impl BarApp {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 // Reuse the hint so a nudge of the mouse never resizes the bar.
                 let hint = if self.state.local_input {
-                    "Paused for you…"
+                    "Paused for you…".to_owned()
                 } else {
-                    "Ask Skydive…"
+                    format!("Ask {}…", self.state.provider().name())
                 };
-                self.prompt_field(ui, hint, false);
+                self.prompt_field(ui, &hint, false);
             });
         });
         if self.state.pending_confirm.is_some() {
@@ -5913,6 +5987,9 @@ impl BarApp {
     }
 
     fn auth_badge_ui(&mut self, ui: &mut egui::Ui) -> Option<f32> {
+        if self.state.provider() != Provider::Skydive {
+            return None;
+        }
         let p = self.palette;
         let (label, tint, lead, hint) = match &self.state.auth_status {
             AuthStatus::SignedIn(summary) if summary.expired => (
@@ -6209,6 +6286,194 @@ impl BarApp {
             });
     }
 
+    /// Provider dropdown with the API key and model form below it.
+    fn provider_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let p = self.palette;
+        let idle = !self.state.is_active();
+        let current = self.state.provider();
+        let mut chosen = None;
+        let mut toggle_form = false;
+        ui.horizontal(|ui| {
+            row_label(ui, &p, "Model");
+            ui.add_enabled_ui(idle, |ui| {
+                egui::ComboBox::from_id_salt("bar_provider")
+                    .width(96.0)
+                    .selected_text(RichText::new(current.name()).size(12.0))
+                    .show_ui(ui, |ui| {
+                        for provider in Provider::ALL {
+                            if ui
+                                .selectable_label(current == provider, provider.name())
+                                .clicked()
+                            {
+                                chosen = Some(provider);
+                            }
+                        }
+                    });
+                if current != Provider::Skydive {
+                    toggle_form = ui.button("Key & model…").clicked();
+                }
+            });
+            if let Some(entry) = self.state.settings.providers.entry(current) {
+                let model = entry
+                    .model
+                    .as_deref()
+                    .or(current.default_model())
+                    .unwrap_or("no model set");
+                ui.label(RichText::new(model).size(11.0).color(p.muted));
+            }
+        });
+        if let Some(provider) = chosen.filter(|&chosen| chosen != current) {
+            self.state.settings.providers.active = Some(provider);
+            self.state.provider_form = None;
+            // Ask right away when there is no key to use.
+            let missing = self
+                .state
+                .settings
+                .providers
+                .entry(provider)
+                .is_some_and(|entry| {
+                    entry.api_key.is_none()
+                        && provider
+                            .key_env()
+                            .is_none_or(|name| std::env::var_os(name).is_none())
+                });
+            if missing {
+                self.open_provider_form(provider);
+            }
+            self.save_providers(ctx);
+        } else if toggle_form {
+            if self.state.provider_form.is_some() {
+                self.state.provider_form = None;
+            } else {
+                self.open_provider_form(current);
+            }
+        }
+        if idle {
+            self.provider_form_ui(ui, ctx);
+        }
+    }
+
+    fn open_provider_form(&mut self, provider: Provider) {
+        let entry = self
+            .state
+            .settings
+            .providers
+            .entry(provider)
+            .cloned()
+            .unwrap_or_default();
+        self.state.provider_form = Some(ProviderForm {
+            provider,
+            key: String::new(),
+            model: entry.model.unwrap_or_default(),
+            base_url: entry.base_url.unwrap_or_default(),
+        });
+    }
+
+    fn provider_form_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let p = self.palette;
+        let Some(mut form) = self.state.provider_form.take() else {
+            return;
+        };
+        let saved_key = self
+            .state
+            .settings
+            .providers
+            .entry(form.provider)
+            .is_some_and(|entry| entry.api_key.is_some());
+        let mut save = false;
+        let mut forget = false;
+        let mut close = false;
+        Frame::new()
+            .fill(p.panel)
+            .stroke(Stroke::new(1.0, p.border))
+            .corner_radius(CornerRadius::same(6))
+            .inner_margin(Margin::symmetric(10, 8))
+            .show(ui, |ui| {
+                let field = |ui: &mut egui::Ui,
+                                 label: &str,
+                                 value: &mut String,
+                                 hint: &str,
+                                 secret: bool| {
+                    ui.horizontal(|ui| {
+                        row_label(ui, &p, label);
+                        ui.add(
+                            egui::TextEdit::singleline(value)
+                                .password(secret)
+                                .hint_text(hint)
+                                .desired_width(f32::INFINITY),
+                        );
+                    });
+                };
+                let key_hint = if saved_key {
+                    "Saved; leave empty to keep"
+                } else {
+                    "Or set it in the environment"
+                };
+                field(ui, "API key", &mut form.key, key_hint, true);
+                let model_hint = form.provider.default_model().unwrap_or("Model name");
+                field(ui, "Name", &mut form.model, model_hint, false);
+                if form.provider == Provider::Custom {
+                    field(
+                        ui,
+                        "Base URL",
+                        &mut form.base_url,
+                        "http://localhost:11434/v1",
+                        false,
+                    );
+                }
+                if form.provider == Provider::Groq {
+                    ui.label(
+                        RichText::new(
+                            "Llama 4 Scout is retired for free Groq keys. Try qwen/qwen3.8-27b.",
+                        )
+                        .size(11.0)
+                        .color(p.amber),
+                    );
+                }
+                ui.label(
+                    RichText::new(
+                        "Saved unencrypted in config.toml. Screenshots go to this provider.",
+                    )
+                    .size(11.0)
+                    .color(p.muted),
+                );
+                ui.horizontal(|ui| {
+                    save = ui.button("Save").clicked();
+                    forget = saved_key && ui.button("Forget key").clicked();
+                    close = ui.button("Close").clicked();
+                });
+            });
+        if (save || forget)
+            && let Some(entry) = self.state.settings.providers.entry_mut(form.provider)
+        {
+            let filled = |text: &str| {
+                let text = text.trim();
+                (!text.is_empty()).then(|| text.to_owned())
+            };
+            if forget {
+                entry.api_key = None;
+            } else {
+                if let Some(key) = filled(&form.key) {
+                    entry.api_key = Some(key);
+                }
+                entry.model = filled(&form.model);
+                entry.base_url = filled(&form.base_url);
+            }
+            self.save_providers(ctx);
+        }
+        if !save && !close {
+            self.state.provider_form = Some(form);
+        }
+    }
+
+    fn save_providers(&mut self, ctx: &egui::Context) {
+        self.save_settings_now(ctx);
+        if let SaveStatus::Error(error) = &self.state.settings.status {
+            self.state.status_line = format!("Could not save: {error}");
+            self.state.status_tone = Tone::Error;
+        }
+    }
+
     fn expanded_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, now: Instant) {
         let p = self.palette;
         let header = ui.horizontal(|ui| {
@@ -6402,14 +6667,15 @@ impl BarApp {
                 };
                 let send = round_button_enabled(ui, send_tint, Lead::Send, can_send, "Send")
                     .on_hover_text("Send");
-                self.prompt_field(
-                    ui,
-                    "Ask Skydive… (Enter to connect or send)",
-                    send.clicked(),
+                let hint = format!(
+                    "Ask {}… (Enter to connect or send)",
+                    self.state.provider().name()
                 );
+                self.prompt_field(ui, &hint, send.clicked());
             });
         });
 
+        self.provider_ui(ui, ctx);
         #[cfg(target_os = "linux")]
         if self.state.compositor == Compositor::X11 {
             self.display_row(ui);
@@ -8165,6 +8431,12 @@ impl BarApp {
     fn settings_account_tab(&mut self, ui: &mut egui::Ui, p: &Palette) {
         self.account_selector(ui, p);
         if self.state.account_editor.editing() {
+            return;
+        }
+        let provider = self.state.selected_provider();
+        if provider != Provider::Skydive {
+            let note = format!("{} uses its own API key; no ChatGPT sign-in.", provider.name());
+            ui.label(RichText::new(note).size(12.0).color(p.muted));
             return;
         }
         let in_progress = self.state.sign_in.is_in_progress();

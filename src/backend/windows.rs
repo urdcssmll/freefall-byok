@@ -18,7 +18,7 @@ use super::{
     keys,
     takeover::{LocalInput, Permit},
 };
-use crate::cursor::Cursor;
+use crate::{cursor::Cursor, protocol::Screen};
 
 /// Windows virtual-desktop bounds in physical pixels (`SM_*VIRTUALSCREEN`).
 #[cfg(any(windows, test))]
@@ -155,6 +155,26 @@ impl Windows {
             modifiers: vec![],
             pending_keys: vec![],
         }
+    }
+
+    /// Measure later commands in physical pixels of the captured display. Call
+    /// again before each command because the display size can change.
+    pub(super) fn use_physical_pixels(&mut self) -> Screen {
+        let (width, height) = *self.monitor.dimensions.read().unwrap();
+        let screen = self.monitor.screen;
+        if (screen.width, screen.height) != (width, height) {
+            let (x, y) = self.cursor.scale(screen, (width, height));
+            self.cursor = Cursor {
+                x: x.max(0) as u32,
+                y: y.max(0) as u32,
+            };
+            self.monitor.screen = Screen {
+                width,
+                height,
+                ..screen
+            };
+        }
+        self.monitor.screen
     }
 
     async fn with_enigo<F>(&mut self, release: bool, op: F) -> Result<()>
@@ -892,6 +912,33 @@ fn process_name(pid: u32) -> Option<String> {
             .to_string_lossy()
             .into_owned(),
     )
+}
+
+#[tokio::test]
+async fn physical_pixel_commands_skip_the_downscaled_video_grid() -> Result<()> {
+    use super::capture::{Monitor, WindowsMonitorInfo};
+    let monitor = Monitor::from_windows_monitors(
+        &[WindowsMonitorInfo {
+            index: 1,
+            id: 1,
+            device_name: "DISPLAY1".into(),
+            friendly_name: String::new(),
+            rect: (-3840, 0, 3840, 2160),
+            scale_percent: 150,
+            is_primary: true,
+        }],
+        &crate::options::Monitors::Primary,
+    )?;
+    let mut win = Windows::new(monitor);
+    win.key_events = Some(vec![]);
+    win.speed = ActionSpeed::Fast;
+    let screen = win.use_physical_pixels();
+    assert_eq!((screen.width, screen.height), (3840, 2160));
+    win.execute("computer.move", &serde_json::json!({"x":1921,"y":1081}))
+        .await?;
+    assert_eq!(win.moves, [Cursor { x: 1921, y: 1081 }]);
+    assert_eq!(win.monitor.position(win.cursor), (-1919, 1081));
+    Ok(())
 }
 
 #[cfg(test)]

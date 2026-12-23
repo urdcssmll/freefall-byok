@@ -51,6 +51,17 @@ async fn run_async(opts: Options) -> Result<()> {
     if opts.demo {
         return freefall::demo::run(&opts).await;
     }
+    let provider = freefall::providers::active(&opts);
+    if provider != freefall::providers::Provider::Skydive {
+        anyhow::ensure!(
+            !opts.wake_word_enabled(),
+            "{} has no voice input; run with --no-wake-word",
+            provider.name()
+        );
+        let trace = Trace::open(opts.trace.as_deref())?;
+        let backend = Backend::open(&opts).await?;
+        return freefall::gemini::run(&opts, backend, trace).await;
+    }
     let interactive_tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     if opts.wake_word_enabled() {
         auth::ensure_cli_auth(&opts.accounts, interactive_tty).await?;

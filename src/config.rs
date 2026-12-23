@@ -311,6 +311,9 @@ pub struct ConfigFile {
     pub webos_toasts: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub windows_action_speed: Option<ActionSpeed>,
+    /// Vision model providers and their API keys, stored as entered.
+    #[serde(skip_serializing_if = "crate::providers::ProviderSettings::is_default")]
+    pub providers: crate::providers::ProviderSettings,
     #[serde(skip_serializing_if = "Actions::is_empty")]
     pub(crate) actions: Actions,
 }
@@ -677,6 +680,7 @@ mod tests {
     fn toml_and_json_round_trip_all_settings() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut cfg = ConfigFile {
+            providers: Default::default(),
             bar_theme: Some(BarTheme::Dark),
             close_to_tray: Some(true),
             windows_show_hotkey: Some("Ctrl+Alt+F".into()),

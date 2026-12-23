@@ -25,7 +25,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png"]
 jpeg-decoder = { version = "0.3", default-features = false }
 openh264 = "0.9"
 opus = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls"] }
 rustfft = "6.4"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }

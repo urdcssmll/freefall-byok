@@ -1,7 +1,7 @@
 //! Local always-listening wake-word and stop-word controller for hands-free control.
-mod audio;
+pub mod audio;
 mod bpe;
-mod fbank;
+pub mod fbank;
 mod kws;
 pub mod model;
 

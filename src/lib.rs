@@ -32,6 +32,7 @@ pub use overlay::WaylandOutputs;
 mod platform;
 mod process;
 pub mod providers;
+pub mod stt;
 pub mod protocol;
 mod readback;
 mod renderer;

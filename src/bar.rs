@@ -619,6 +619,7 @@ pub enum BarAction {
     WebosForgetTv(String),
     ToggleMirrorPreview,
     SetMic(bool),
+    ToggleVoiceInput(Option<String>),
     SetOverlayVisible(bool),
     Disconnect,
     EmergencyStop,
@@ -1485,6 +1486,7 @@ enum BarEvent {
         text: String,
     },
     WakeError(String),
+    VoiceTranscribed(Result<String, String>),
     /// Live microphone state of the active session; `None` when it has no microphone track.
     LiveMic(Option<bool>),
     ProfileUsage {
@@ -2022,6 +2024,11 @@ impl BarState {
     }
 
     pub fn toggle_mic(&mut self) -> Option<BarAction> {
+        if self.provider() != Provider::Skydive {
+            self.status_line = "Voice input… (click mic again to send)".into();
+            self.status_tone = Tone::Info;
+            return Some(BarAction::ToggleVoiceInput(self.settings.providers.groq.api_key.clone()));
+        }
         if self.base_opts.transport() == Transport::Chrome {
             return None;
         }
@@ -3036,6 +3043,27 @@ impl BarState {
                 self.audio_devices = list;
                 self.audio_devices_loading = false;
             }
+            BarEvent::VoiceTranscribed(res) => {
+                self.live_mic = Some(false);
+                self.mic_level = 0.0;
+                match res {
+                    Ok(text) if !text.is_empty() => {
+                        self.prompt_draft = text;
+                        if let Some(action) = self.submit_prompt() {
+                            return Some(TrayCommandEffect { action: Some(action), ..TrayCommandEffect::none() });
+                        }
+                    }
+                    Ok(_) => {
+                        self.status_line = "No speech detected".into();
+                        self.status_tone = Tone::Info;
+                    }
+                    Err(err) => {
+                        self.status_line = err.clone();
+                        self.status_tone = Tone::Error;
+                        self.push_log(LogKind::Error, err);
+                    }
+                }
+            }
             BarEvent::WakeError(err) => {
                 self.wake_word = false;
                 self.wake_ready = false;
@@ -3843,6 +3871,7 @@ fn spawn_driver(
 ) -> tokio::task::JoinHandle<()> {
     runtime.spawn(async move {
         let mut active: Option<ActiveSession> = None;
+    let mut voice_rec: Option<crate::stt::VoiceRecorder> = None;
         let mut active_sign_in: Option<ActiveSignIn> = None;
         let mut history = None;
         let mut auth_probe: Option<tokio::task::JoinHandle<()>> =
@@ -4346,6 +4375,27 @@ fn spawn_driver(
                                     &events,
                                     &repaint,
                                 ));
+                            }
+                        }
+                        BarAction::ToggleVoiceInput(groq_key) => {
+                            if let Some(rec) = voice_rec.take() {
+                                let ev_tx = events.clone();
+                                let rep = repaint.clone();
+                                emit(&ev_tx, &rep, BarEvent::LiveMic(Some(false)));
+                                tokio::spawn(async move {
+                                    let out = rec.stop_and_transcribe(groq_key).await.map_err(|e| format!("{e:#}"));
+                                    emit(&ev_tx, &rep, BarEvent::VoiceTranscribed(out));
+                                });
+                            } else {
+                                match crate::stt::VoiceRecorder::start(None) {
+                                    Ok(rec) => {
+                                        voice_rec = Some(rec);
+                                        emit(&events, &repaint, BarEvent::LiveMic(Some(true)));
+                                    }
+                                    Err(err) => {
+                                        emit(&events, &repaint, BarEvent::VoiceTranscribed(Err(format!("{err:#}"))));
+                                    }
+                                }
                             }
                         }
                         BarAction::SetMic(enabled) => {

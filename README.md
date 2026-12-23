@@ -1,5 +1,7 @@
 ﻿# Freefall BYOK (Bring Your Own Key - Windows Edition)
 
+[![ko-fi](https://https://ko-fi.com)](https://https://ko-fi.com)
+
 A Windows-focused fork of [`colonelpanic8/freefall`](https://github.com/colonelpanic8/freefall) that replaces the ChatGPT Skydive subscription requirement with **Bring Your Own Key (BYOK) multi-provider support** (Google Gemini, Groq, OpenRouter, or local Ollama), an **in-overlay provider & model switcher**, and **push-to-talk voice input** powered by Groq Whisper.
 
 Control your Windows desktop hands-free: the AI sees your screen, draws click-through annotations (boxes, circles, lines, text) directly over your windows, and executes mouse clicks and keyboard actions.

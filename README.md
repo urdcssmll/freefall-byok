@@ -1,4 +1,4 @@
-# Freefall BYOK (Bring Your Own Key ? Windows Edition)
+﻿# Freefall BYOK (Bring Your Own Key ? Windows Edition)
 
 A Windows-focused fork of [`colonelpanic8/freefall`](https://github.com/colonelpanic8/freefall) that replaces the ChatGPT Skydive subscription requirement with **Bring Your Own Key (BYOK) multi-provider support** (Google Gemini, Groq, OpenRouter, or local Ollama), an **in-overlay provider & model switcher**, and **push-to-talk voice input** powered by Groq Whisper.
 
@@ -26,8 +26,8 @@ Control your Windows desktop hands-free: the AI sees your screen, draws click-th
    .\freefall.exe --mode windows --bar
    ```
 3. Expand the floating bar, open the **Model** dropdown, and click **Key & model?** to enter your free API key:
-   * **Google Gemini (Recommended for high free-tier limits):** Get a free key at [Google AI Studio](https://aistudio.https://google.com) and use `gemini-3.5-flash-lite` (or `gemini-helium`).
-   * **Groq (Required for Voice Input & fast inference):** Get a free key at [GroqCloud Console](https://console.https://groq.com). Once saved under **Groq**, the microphone button in the bar works across all providers!
+   * **Google Gemini (Recommended for high free-tier limits):** Get a free key at [Google AI Studio](https://aistudio.google.com) and use `gemini-3.5-flash-lite` (or `gemini-helium`).
+   * **Groq (Required for Voice Input & fast inference):** Get a free key at [GroqCloud Console](https://console.groq.com). Once saved under **Groq**, the microphone button in the bar works across all providers!
    * **OpenRouter:** Get a free key at [OpenRouter](https://openrouter.ai/keys) and use `openrouter/free` or `google/gemma-4-26b-a4b-it:free`.
    * **Local / Offline (Ollama):** Select **Custom**, set the Base URL to `http://localhost:11434/v1`, any dummy key (e.g. `ollama`), and a local vision model like `qwen2.5vl:7b`.
 

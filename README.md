@@ -1,6 +1,6 @@
 ﻿# Freefall BYOK (Bring Your Own Key - Windows Edition)
 
-[![ko-fi](https://https://ko-fi.com)](https://https://ko-fi.com)
+[![Support me on Ko-fi](https://img.shields.io/badge/Support_me_on-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/urdcssmll)
 
 A Windows-focused fork of [`colonelpanic8/freefall`](https://github.com/colonelpanic8/freefall) that replaces the ChatGPT Skydive subscription requirement with **Bring Your Own Key (BYOK) multi-provider support** (Google Gemini, Groq, OpenRouter, or local Ollama), an **in-overlay provider & model switcher**, and **push-to-talk voice input** powered by Groq Whisper.
 

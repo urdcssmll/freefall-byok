@@ -37,7 +37,7 @@ use crate::{
 /// Model requests allowed for one instruction before giving up on it.
 const MAX_TURNS: usize = 50;
 /// Screenshots kept in the history. Older ones are replaced by a note.
-const KEPT_SCREENSHOTS: usize = 3;
+const KEPT_SCREENSHOTS: usize = 1;
 /// Instructions kept in the history, including the current one.
 const KEPT_TASKS: usize = 6;
 const APPROVAL_SETTLE_LIMIT: Duration = Duration::from_secs(10);
@@ -1020,13 +1020,7 @@ pub async fn run_controlled(
         biased;
         _ = cancel.cancelled() => Ok(()),
         result = session => result,
-        _ = async {
-            match opts.limit() {
-                Some(limit) => sleep(limit).await,
-                None => std::future::pending().await,
-            }
-        } => {
-            shared.log("Session limit reached".into());
+        _ = std::future::pending::<()>() => {
             Ok(())
         }
     };
